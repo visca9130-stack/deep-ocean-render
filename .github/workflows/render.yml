@@ -43,7 +43,7 @@ jobs:
     needs: plan
     runs-on: ubuntu-latest
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix: {i: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18]}
     steps:
       - id: r
@@ -72,8 +72,13 @@ jobs:
           openssl enc -d -aes-256-cbc -pbkdf2 -iter 100000 -pass env:CHUNK_KEY -in $RUNNER_TEMP/piece-$(printf %02d ${{ matrix.i }}).enc | cmp - $RUNNER_TEMP/piece.mp4
           rm -f $RUNNER_TEMP/piece.mp4
       - if: steps.r.outputs.skip == '0'
+        id: up
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with: {name: 'piece-${{ matrix.i }}', path: '${{ runner.temp }}/piece-*.enc', retention-days: 1, compression-level: 0}
+      - if: steps.r.outputs.skip == '0' && steps.up.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with: {name: 'piece-${{ matrix.i }}', path: '${{ runner.temp }}/piece-*.enc', retention-days: 1, compression-level: 0, overwrite: true}
   sound:
     needs: plan
     runs-on: ubuntu-latest
