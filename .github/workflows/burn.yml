@@ -15,10 +15,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - if: inputs.run_id != ''
-        run: gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/runs/${{ inputs.run_id }}" && echo "burned ${{ inputs.run_id }}"
+        run: |
+          # files first: deleting a run does not delete its artifacts
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/${{ inputs.run_id }}/artifacts?per_page=100" --jq '.artifacts[].id' > one.txt
+          while read -r a; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$a"; done < one.txt
+          gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/runs/${{ inputs.run_id }}" && echo "burned ${{ inputs.run_id }}"
       - name: sweep runs older than 24 h
         run: |
           cutoff=$(date -u -d '24 hours ago' +%s)
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" --jq '.artifacts[] | [.id, .created_at] | @tsv' > arts.tsv
+          while IFS=$'\t' read -r id created; do
+            if [ "$(date -u -d "$created" +%s)" -lt "$cutoff" ]; then
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" > /dev/null && echo "burned file $id" || true
+            fi
+          done < arts.tsv
           gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs?per_page=100" \
             --jq '.workflow_runs[] | [.id, .created_at, .status] | @tsv' > runs.tsv
           while IFS=$'\t' read -r id created status; do
