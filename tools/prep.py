@@ -47,7 +47,7 @@ total = t; warn = []
 def cut(x):
     f = clips[x['clip']].result(); need = (x['dur'] + xf) / FPS + 0.3; o = f'{P}/media/{x["id"]}.mp4'
     run(['ffmpeg', '-v', 'error', '-y', '-ss', str(x['ss']), '-t', f'{need:.2f}', '-i', f, '-an', '-vf',
-         f"crop=w='trunc(ih*9/16/2)*2':h=ih:x='min(max(iw*{x['cx']}-ow/2,0),iw-ow)':y=0,fps={FPS},hqdn3d=1.5:1.5:4:4,scale=2160:3840:flags=lanczos,unsharp=7:7:0.6,setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration=1",
+         f"crop=w='trunc(ih*{x.get('z', 1)}*9/16/2)*2':h='trunc(ih*{x.get('z', 1)}/2)*2':x='min(max(iw*{x['cx']}-ow/2,0),iw-ow)':y='min(max(ih*{x.get('cy', .5)}-oh/2,0),ih-oh)',fps={FPS},hqdn3d=1.5:1.5:4:4,scale=2160:3840:flags=lanczos,unsharp=7:7:0.6,setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration=1",
          '-t', f'{need:.2f}', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '17', o])
     run(['ffmpeg', '-v', 'error', '-y', '-ss', f'{need / 2:.2f}', '-i', o, '-frames:v', '1', '-vf', 'scale=270:480', f'{W}/{x["id"]}.jpg'])
     return need
