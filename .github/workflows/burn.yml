@@ -1,0 +1,30 @@
+name: burn
+run-name: burn
+on:
+  workflow_dispatch:
+    inputs:
+      run_id: {description: 'run to burn now (blank = sweep only)', required: false}
+  schedule:
+    - cron: '23 * * * *'
+permissions: {actions: write}
+env:
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  burn:
+    if: github.event_name == 'schedule' || github.actor == github.repository_owner
+    runs-on: ubuntu-latest
+    steps:
+      - if: inputs.run_id != ''
+        run: gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/runs/${{ inputs.run_id }}" && echo "burned ${{ inputs.run_id }}"
+      - name: sweep runs older than 24 h
+        run: |
+          cutoff=$(date -u -d '24 hours ago' +%s)
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs?per_page=100" \
+            --jq '.workflow_runs[] | [.id, .created_at, .status] | @tsv' > runs.tsv
+          while IFS=$'\t' read -r id created status; do
+            [ "$id" = "$GITHUB_RUN_ID" ] && continue
+            [ "$status" != "completed" ] && continue
+            if [ "$(date -u -d "$created" +%s)" -lt "$cutoff" ]; then
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/runs/$id" > /dev/null && echo "burned $id" || true
+            fi
+          done < runs.tsv

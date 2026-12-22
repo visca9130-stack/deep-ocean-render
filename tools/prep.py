@@ -1,0 +1,67 @@
+"""prep.py <content_dir> <ep> <work_dir>: narration (Kokoro), captions, vertical 4K clips, music, timeline. Logs counts only."""
+import json, math, os, re, subprocess, sys
+from concurrent.futures import ThreadPoolExecutor
+import numpy as np, soundfile as sf
+from PIL import Image
+C, EP, W = sys.argv[1:4]
+E = json.load(open(f'{C}/episodes/{EP}/episode.json')); P = f'{C}/public/{EP}'; REP = f'{W}/report'; SRC = f'{W}/src'
+for d in [REP, SRC, P + '/media', P + '/voice', P + '/music']: os.makedirs(d, exist_ok=True)
+FPS = 30; UA = 'deep-ocean-prep/1.0 (personal project)'
+def run(c):
+    r = subprocess.run(c, capture_output=True)
+    if r.returncode: raise RuntimeError(c[0] + ' failed: ' + r.stderr.decode(errors='replace')[-600:])
+    return r.stdout.decode(errors='replace')
+def get(u, o): run(['curl', '-sSL', '--fail', '--retry', '5', '--retry-delay', '5', '--retry-all-errors', '-A', UA, '-o', o, u]); return o
+def media():
+    ex = ThreadPoolExecutor(5)
+    return {k: ex.submit(get, u, f'{SRC}/{k}.mp4') for k, u in E['clips'].items()}, ex.submit(get, E['music']['url'], f'{SRC}/music.oga')
+clips, mus = media()
+# narration, one file per section, with sentence timings for captions
+from kokoro_onnx import Kokoro
+V = E['voice']; kk = Kokoro(f'{W}/kokoro.onnx', f'{W}/voices.bin')
+def trim(a):
+    i = np.where(np.abs(a) > 0.008)[0]; return a[max(0, i[0] - 600): i[-1] + 1800] if len(i) else a
+def chunks(s, n=5):
+    w = s.split(); k = max(1, math.ceil(len(w) / n)); q = len(w) / k
+    return [' '.join(w[round(i * q): round((i + 1) * q)]) for i in range(k)]
+t = 0; shots = []; eras = []; voice = []; caps = []; words = 0; spoken = 0; xf = E['xfade']
+for si, s in enumerate(E['sections']):
+    lead = 0.35 if si == 0 else 0.45; parts = []; pos = 0.0
+    for sen in s['sentences']:
+        a, sr = kk.create(sen, voice=V['id'], speed=V['speed'], lang=V['lang']); a = trim(a); L = len(a) / sr
+        cs = chunks(sen); tot = sum(len(c) for c in cs); q = pos
+        for c in cs:
+            d = L * len(c) / tot; caps.append({'from': t + round((lead + q) * FPS), 'dur': max(1, round(d * FPS)), 'text': c}); q += d
+        parts += [a, np.zeros(int(sr * V['gap']), dtype=a.dtype)]; pos += L + V['gap']; words += len(sen.split()); spoken += L + V['gap']
+    sf.write(f'{P}/voice/{s["id"]}.wav', np.concatenate(parts), sr)
+    n = math.ceil((lead + pos) * FPS) + (round(E['tail_seconds'] * FPS) if si == len(E['sections']) - 1 else 0)
+    voice.append({'src': f'{EP}/voice/{s["id"]}.wav', 'from': t + round(lead * FPS)})
+    if s['name']: eras.append({'from': t + 6, 'dur': min(n - 10, 120), 'num': s['num'], 'name': s['name'], 'sub': s['sub']})
+    k = len(s['shots'])
+    for j, x in enumerate(s['shots']):
+        a0, a1 = round(n * j / k), round(n * (j + 1) / k)
+        shots.append({**x, 'id': f'{s["id"]}_{j}', 'from': t + a0, 'dur': a1 - a0})
+    vend = t + round((lead + pos - V['gap']) * FPS); t += n
+total = t; warn = []
+# vertical crops; clips are cut to fit and slowed only if the source runs short
+def cut(x):
+    f = clips[x['clip']].result(); need = (x['dur'] + xf) / FPS + 0.3; o = f'{P}/media/{x["id"]}.mp4'
+    run(['ffmpeg', '-v', 'error', '-y', '-ss', str(x['ss']), '-t', f'{need:.2f}', '-i', f, '-an', '-vf',
+         f"crop=w='trunc(ih*9/16/2)*2':h=ih:x='min(max(iw*{x['cx']}-ow/2,0),iw-ow)':y=0,fps={FPS},hqdn3d=1.5:1.5:4:4,scale=2160:3840:flags=lanczos,unsharp=7:7:0.6,setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration=1",
+         '-t', f'{need:.2f}', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '17', o])
+    run(['ffmpeg', '-v', 'error', '-y', '-ss', f'{need / 2:.2f}', '-i', o, '-frames:v', '1', '-vf', 'scale=270:480', f'{W}/{x["id"]}.jpg'])
+    return need
+with ThreadPoolExecutor(2) as ex: list(ex.map(cut, shots))
+M = E['music']; run(['ffmpeg', '-v', 'error', '-y', '-i', mus.result(), '-t', str(total / FPS + 1), '-af', 'loudnorm=I=-16:TP=-2', '-ar', '48000', '-ac', '2', '-b:a', '192k', f'{P}/music/bed.mp3'])
+v, vc = M['volume'], M['volume_clear']; tag = round(E['tail_seconds'] * FPS) + 10
+tl = {'fps': FPS, 'durationInFrames': total, 'xfade': xf, 'grade': 'contrast(1.06) saturate(1.08)',
+      'shots': [{'src': f'{EP}/media/{x["id"]}.mp4', 'kind': 'vid', 'from': x['from'], 'dur': x['dur'], 'move': 'push', 'push': 0.05} for x in shots],
+      'eras': eras, 'captions': caps, 'voice': voice,
+      'music': [{'src': f'{EP}/music/bed.mp3', 'from': 0, 'dur': total, 'at': [0, 10, vend, vend + 20, total - 30, total], 'vol': [0, v, v, vc, vc, 0]}],
+      'endTag': {'text': E['end_tag'], 'from': total - tag, 'dur': tag}}
+json.dump(tl, open(f'{P}/timeline.json', 'w')); json.dump(tl, open(f'{REP}/timeline.json', 'w'))
+sh = Image.new('RGB', (270 * 7, 480 * math.ceil(len(shots) / 7)))
+for i, x in enumerate(shots): sh.paste(Image.open(f'{W}/{x["id"]}.jpg'), (270 * (i % 7), 480 * (i // 7)))
+sh.save(f'{REP}/proof.jpg', quality=85)
+json.dump({'seconds': total / FPS, 'wpm': words / spoken * 60}, open(f'{REP}/info.json', 'w'))
+print(f'{len(shots)} shots, {len(voice)} voice parts, {total / FPS:.1f}s')

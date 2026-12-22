@@ -1,0 +1,148 @@
+name: render
+run-name: render
+on:
+  workflow_dispatch:
+    inputs:
+      ticket: {description: 'sealed ticket', required: true}
+permissions: {contents: read, actions: write}
+env:
+  TICKET: ${{ inputs.ticket }}
+  ENGINE_PRIVATE_KEY: ${{ secrets.ENGINE_PRIVATE_KEY }}
+  CONTENT_SSH_KEY: ${{ secrets.CONTENT_SSH_KEY }}
+  CHUNK_KEY: ${{ secrets.CHUNK_KEY }}
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  plan:
+    if: github.actor == github.repository_owner
+    runs-on: ubuntu-latest
+    outputs:
+      start: ${{ steps.f.outputs.start }}
+      end: ${{ steps.f.outputs.end }}
+      n: ${{ steps.f.outputs.n }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash tools/open-ticket.sh
+      - run: bash tools/get-content.sh
+      - run: bash tools/add-prep.sh
+      - uses: actions/setup-node@v4
+        with: {node-version: 22}
+      - run: cd content && npm install --no-audit --no-fund --loglevel=error
+      - id: f
+        run: |
+          T=$RUNNER_TEMP/ticket.json
+          jq -c '.props // {}' $T > $RUNNER_TEMP/props.json
+          comp=$(jq -r .comp $T)
+          cp tools/frames.mjs content/ && total=$(cd content && node frames.mjs "$comp" $RUNNER_TEMP/props.json)
+          fr=$(jq -r '.frames // empty' $T)
+          if [ -n "$fr" ]; then s=${fr%-*}; e=${fr#*-}; else s=0; e=$((total-1)); fi
+          [ "$e" -ge "$total" ] && e=$((total-1))
+          n=$(jq -r '.chunks // 19' $T); L=$((e-s+1)); [ "$n" -gt 19 ] && n=19; [ "$n" -gt "$L" ] && n=$L
+          echo "start=$s" >> $GITHUB_OUTPUT; echo "end=$e" >> $GITHUB_OUTPUT; echo "n=$n" >> $GITHUB_OUTPUT
+          echo "frames $s-$e of $total in $n pieces"
+  piece:
+    needs: plan
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true
+      matrix: {i: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18]}
+    steps:
+      - id: r
+        run: |
+          s=${{ needs.plan.outputs.start }}; e=${{ needs.plan.outputs.end }}; n=${{ needs.plan.outputs.n }}; i=${{ matrix.i }}
+          if [ $i -ge $n ]; then echo "skip=1" >> $GITHUB_OUTPUT; exit 0; fi
+          L=$((e-s+1)); a=$((s + i*L/n)); b=$((s + (i+1)*L/n - 1))
+          echo "skip=0" >> $GITHUB_OUTPUT; echo "range=$a-$b" >> $GITHUB_OUTPUT
+      - if: steps.r.outputs.skip == '0'
+        uses: actions/checkout@v4
+      - if: steps.r.outputs.skip == '0'
+        run: bash tools/open-ticket.sh && bash tools/get-content.sh && bash tools/add-prep.sh
+      - if: steps.r.outputs.skip == '0'
+        uses: actions/setup-node@v4
+        with: {node-version: 22}
+      - if: steps.r.outputs.skip == '0'
+        run: |
+          T=$RUNNER_TEMP/ticket.json
+          jq -c '.props // {}' $T > $RUNNER_TEMP/props.json
+          cd content && npm install --no-audit --no-fund --loglevel=error
+          npx remotion render src/index.ts "$(jq -r .comp $T)" $RUNNER_TEMP/piece.mp4 \
+            --props=$RUNNER_TEMP/props.json --frames=${{ steps.r.outputs.range }} \
+            --scale=$(jq -r '.scale // 2' $T) --timeout=120000 --crf=$(jq -r '.crf // 24' $T) --codec=h264 --muted \
+            --concurrency=100% --log=error
+          openssl enc -aes-256-cbc -pbkdf2 -iter 100000 -salt -pass env:CHUNK_KEY -in $RUNNER_TEMP/piece.mp4 -out $RUNNER_TEMP/piece-$(printf %02d ${{ matrix.i }}).enc
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 100000 -pass env:CHUNK_KEY -in $RUNNER_TEMP/piece-$(printf %02d ${{ matrix.i }}).enc | cmp - $RUNNER_TEMP/piece.mp4
+          rm -f $RUNNER_TEMP/piece.mp4
+      - if: steps.r.outputs.skip == '0'
+        uses: actions/upload-artifact@v4
+        with: {name: 'piece-${{ matrix.i }}', path: '${{ runner.temp }}/piece-*.enc', retention-days: 1, compression-level: 0}
+  sound:
+    needs: plan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash tools/open-ticket.sh && bash tools/get-content.sh && bash tools/add-prep.sh
+      - uses: actions/setup-node@v4
+        with: {node-version: 22}
+      - run: |
+          T=$RUNNER_TEMP/ticket.json
+          jq -c '.props // {}' $T > $RUNNER_TEMP/props.json
+          cd content && npm install --no-audit --no-fund --loglevel=error
+          npx remotion render src/index.ts "$(jq -r .comp $T)" $RUNNER_TEMP/sound.wav \
+            --props=$RUNNER_TEMP/props.json --frames=${{ needs.plan.outputs.start }}-${{ needs.plan.outputs.end }} \
+            --codec=wav --log=error
+          openssl enc -aes-256-cbc -pbkdf2 -iter 100000 -salt -pass env:CHUNK_KEY -in $RUNNER_TEMP/sound.wav -out $RUNNER_TEMP/sound.enc
+          rm -f $RUNNER_TEMP/sound.wav
+      - uses: actions/upload-artifact@v4
+        with: {name: sound, path: '${{ runner.temp }}/sound.enc', retention-days: 1, compression-level: 0}
+  join:
+    needs: [piece, sound]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash tools/open-ticket.sh
+      - run: sudo apt-get -qq update && sudo apt-get -qq install -y ffmpeg > /dev/null
+      - uses: actions/download-artifact@v4
+        with: {pattern: 'piece-*', path: '${{ runner.temp }}/p', merge-multiple: true}
+      - uses: actions/download-artifact@v4
+        with: {name: sound, path: '${{ runner.temp }}/p'}
+      - run: |
+          set -euo pipefail
+          P=$RUNNER_TEMP/p; T=$RUNNER_TEMP/ticket.json; cd $P
+          for f in $(ls piece-*.enc | sort); do
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 100000 -pass env:CHUNK_KEY -in $f -out ${f%.enc}.mp4; rm $f
+            echo "file '$P/${f%.enc}.mp4'" >> list.txt
+          done
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 100000 -pass env:CHUNK_KEY -in sound.enc -out sound.wav; rm sound.enc
+          ffmpeg -v error -f concat -safe 0 -i list.txt -c copy video.mp4; rm -f piece-*.mp4
+          if [ "$(jq -r '.loudnorm // true' $T)" = "true" ]; then
+            m=$(ffmpeg -hide_banner -i sound.wav -af loudnorm=I=-14:TP=-1:LRA=11:print_format=json -f null - 2>&1 | sed -n '/{/,/}/p')
+            ii=$(echo "$m" | jq -r .input_i); tp=$(echo "$m" | jq -r .input_tp); lra=$(echo "$m" | jq -r .input_lra); th=$(echo "$m" | jq -r .input_thresh); off=$(echo "$m" | jq -r .target_offset)
+            if [[ "$ii" == *inf* || -z "$ii" ]]; then
+              echo "silent sound track: loudness step skipped"; ffmpeg -v error -i sound.wav -c:a aac -b:a 320k sound.m4a
+            else
+              ffmpeg -v error -i sound.wav -af "loudnorm=I=-14:TP=-1:LRA=11:measured_I=$ii:measured_TP=$tp:measured_LRA=$lra:measured_thresh=$th:offset=$off:linear=true,aresample=48000" -c:a aac -b:a 320k sound.m4a
+            fi
+          else
+            ffmpeg -v error -i sound.wav -c:a aac -b:a 320k sound.m4a
+          fi
+          ffmpeg -v error -i video.mp4 -i sound.m4a -map 0:v -map 1:a -c copy -movflags +faststart final.mp4
+          echo "loudness:"; ffmpeg -hide_banner -i final.mp4 -af ebur128=peak=true -f null - 2>&1 | grep -E '^\s+(I|Peak):' | tail -2
+          ffprobe -v error -show_entries format=duration:stream=codec_name,width,height -of compact final.mp4
+          if [ "$(jq -r '.preview // true' $T)" = "true" ]; then
+            ffmpeg -v error -i final.mp4 -vf scale=720:-2 -c:v libx264 -preset veryfast -crf 28 -c:a aac -b:a 96k -movflags +faststart preview.mp4
+            ls -l preview.mp4 | awk '{print "preview bytes", $5}'
+            (cd $GITHUB_WORKSPACE && bash tools/lock-owner.sh $P/preview.mp4 $RUNNER_TEMP/locked-preview)
+          fi
+          cd $GITHUB_WORKSPACE && bash tools/lock-owner.sh $P/final.mp4 $RUNNER_TEMP/locked && rm -rf $P
+      - uses: actions/upload-artifact@v4
+        with: {name: locked, path: '${{ runner.temp }}/locked', retention-days: 1, compression-level: 0}
+      - uses: actions/upload-artifact@v4
+        with: {name: locked-preview, path: '${{ runner.temp }}/locked-preview', retention-days: 1, compression-level: 0, if-no-files-found: ignore}
+  cleanup:
+    needs: join
+    if: needs.join.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" \
+            --jq '.artifacts[] | select(.name | startswith("piece-") or . == "sound") | .id' \
+            | while read -r id; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" || true; done

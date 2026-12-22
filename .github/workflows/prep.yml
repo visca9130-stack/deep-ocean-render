@@ -1,0 +1,40 @@
+name: prep
+run-name: prep
+on:
+  workflow_dispatch:
+    inputs:
+      ticket: {description: 'sealed ticket', required: true}
+permissions: {contents: read}
+env:
+  TICKET: ${{ inputs.ticket }}
+  ENGINE_PRIVATE_KEY: ${{ secrets.ENGINE_PRIVATE_KEY }}
+  CONTENT_SSH_KEY: ${{ secrets.CONTENT_SSH_KEY }}
+  CHUNK_KEY: ${{ secrets.CHUNK_KEY }}
+jobs:
+  prep:
+    if: github.actor == github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash tools/open-ticket.sh && bash tools/get-content.sh
+      - run: sudo apt-get -qq update && sudo apt-get -qq install -y ffmpeg > /dev/null
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - run: |
+          pip -q install kokoro-onnx soundfile pillow numpy > /dev/null
+          mkdir -p $RUNNER_TEMP/work; U=https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0
+          curl -sSL --fail --retry 4 -o $RUNNER_TEMP/work/kokoro.onnx $U/kokoro-v1.0.onnx
+          curl -sSL --fail --retry 4 -o $RUNNER_TEMP/work/voices.bin $U/voices-v1.0.bin
+      - run: |
+          set -euo pipefail
+          T=$RUNNER_TEMP/ticket.json; ep=$(jq -r .ep $T)
+          python tools/prep.py content "$ep" $RUNNER_TEMP/work
+          tar -C content --remove-files -cf - "public/$ep" | openssl enc -aes-256-cbc -pbkdf2 -iter 100000 -salt -pass env:CHUNK_KEY -out $RUNNER_TEMP/prep.tar.enc
+          tar -C $RUNNER_TEMP/work/report -cf $RUNNER_TEMP/report.tar .
+          bash tools/lock-owner.sh $RUNNER_TEMP/report.tar $RUNNER_TEMP/locked
+          rm -rf content $RUNNER_TEMP/work $RUNNER_TEMP/report.tar
+      - uses: actions/upload-artifact@v4
+        with: {name: prep, path: '${{ runner.temp }}/prep.tar.enc', retention-days: 1, compression-level: 0}
+      - uses: actions/upload-artifact@v4
+        with: {name: report, path: '${{ runner.temp }}/locked', retention-days: 1, compression-level: 0}
