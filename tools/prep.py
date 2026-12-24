@@ -60,7 +60,7 @@ tl = {'fps': FPS, 'durationInFrames': total, 'xfade': xf, 'grade': 'contrast(1.0
       'shots': [{'src': f'{EP}/media/{x["id"]}.mp4', 'kind': 'vid', 'from': x['from'], 'dur': x['dur'], 'move': 'push', 'push': 0.05} for x in shots],
       'eras': eras, 'captions': caps, 'voice': voice,
       'music': [{'src': f'{EP}/music/bed.mp3', 'from': 0, 'dur': total, 'at': [0, 10, vend, vend + 20, total - 30, total], 'vol': [0, v, v, vc, vc, 0]}],
-      'endTag': {'text': E['end_tag'], 'from': total - tag, 'dur': tag}}
+      'endTag': {'text': E['end_tag'], 'credit': E.get('credit', 'Footage: NOAA Ocean Exploration'), 'from': total - tag, 'dur': tag}}
 json.dump(tl, open(f'{P}/timeline.json', 'w')); json.dump(tl, open(f'{REP}/timeline.json', 'w'))
 sh = Image.new('RGB', (270 * 7, 480 * math.ceil(len(shots) / 7)))
 for i, x in enumerate(shots): sh.paste(Image.open(f'{W}/{x["id"]}.jpg'), (270 * (i % 7), 480 * (i // 7)))
