@@ -20,7 +20,7 @@ emb = lambda f: ve.embeds_from_wavs([librosa.load(f, sr=16000)[0]], sample_rate=
 r = emb(f'{W}/ref.wav'); sim = lambda f: round(float((e := emb(f)) @ r / np.linalg.norm(e) / np.linalg.norm(r)), 3); rep = []
 for i, t in enumerate(L):
     src = f'{W}/k{i:02d}.wav'
-    for p in (1, 2):  # the second pass moves the tone closer to the target
+    for p in (1,):  # one pass: a second one garbles words
         torch.manual_seed(7); o = f'{W}/report/p{p}_line{i:02d}.wav'; sf.write(o, v.generate(src).squeeze(0).numpy(), v.sr); src = o
         ws = [x for s in w.transcribe(o, word_timestamps=True, beam_size=5)[0] for x in s.words]; heard = ''.join(x.word for x in ws); pr = [x.probability for x in ws] or [0]
         rep.append(dict(line=i, take=p, acc=round(difflib.SequenceMatcher(None, norm(t), norm(heard), autojunk=False).ratio(), 3), clear=round(float(np.mean(pr)), 3), worst=round(min(pr), 3), sim=sim(o), base=sim(f'{W}/k{i:02d}.wav'), heard=heard)); print(i, p, rep[-1]['acc'], rep[-1]['sim'], flush=True)

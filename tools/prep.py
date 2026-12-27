@@ -58,7 +58,7 @@ def cut(x):
          '-t', f'{need:.2f}', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '17', o])
     run(['ffmpeg', '-v', 'error', '-y', '-ss', f'{need / 2:.2f}', '-i', o, '-frames:v', '1', '-vf', 'scale=270:480', f'{W}/{x["id"]}.jpg'])
     return need
-with ThreadPoolExecutor(2) as ex: list(ex.map(cut, shots))
+with ThreadPoolExecutor(4) as ex: list(ex.map(cut, shots))
 M = E['music']; run(['ffmpeg', '-v', 'error', '-y', '-i', mus.result(), '-t', str(total / FPS + 1), '-af', 'loudnorm=I=-16:TP=-2', '-ar', '48000', '-ac', '2', '-b:a', '192k', f'{P}/music/bed.mp3'])
 v, vc = M['volume'], M['volume_clear']; tag = round(E['tail_seconds'] * FPS) + 10
 tl = {'fps': FPS, 'durationInFrames': total, 'xfade': xf, 'grade': 'contrast(1.06) saturate(1.08)',
