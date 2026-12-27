@@ -1,0 +1,31 @@
+name: send
+run-name: send
+on:
+  workflow_dispatch:
+    inputs:
+      ticket: {description: 'sealed ticket', required: true}
+permissions: {contents: read, actions: read}
+env:
+  TICKET: ${{ inputs.ticket }}
+  ENGINE_PRIVATE_KEY: ${{ secrets.ENGINE_PRIVATE_KEY }}
+  CHUNK_KEY: ${{ secrets.CHUNK_KEY }}
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  send:
+    if: github.actor == github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash tools/open-ticket.sh
+      - run: |
+          set -euo pipefail
+          T=$RUNNER_TEMP/ticket.json; W=$RUNNER_TEMP/s; mkdir -p $W
+          gh run download "$(jq -r .render_run $T)" -R "$GITHUB_REPOSITORY" -n send -D $W
+          for f in final phone; do
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 100000 -pass env:CHUNK_KEY -in $W/$f.enc -out $W/$f.mp4
+            jq -c --arg f $f '{startUrl: .[$f]}' $T | base64 -w0 > $W/$f.b64
+          done
+          python3 tools/send.py $W/phone.mp4 $W/phone.b64 & a=$!
+          python3 tools/send.py $W/final.mp4 $W/final.b64 & b=$!
+          wait $a; wait $b; rm -rf $W

@@ -137,11 +137,21 @@ jobs:
             ls -l preview.mp4 | awk '{print "preview bytes", $5}'
             (cd $GITHUB_WORKSPACE && bash tools/lock-owner.sh $P/preview.mp4 $RUNNER_TEMP/locked-preview)
           fi
+          mkdir -p $RUNNER_TEMP/send
+          if [ "$(jq -r '.send // false' $T)" = "true" ]; then
+            ffmpeg -v error -i final.mp4 -vf scale=1080:-2:flags=lanczos -c:v libx264 -preset veryfast -crf 19 -maxrate 8M -bufsize 16M -pix_fmt yuv420p -c:a copy -movflags +faststart phone.mp4
+            for f in final phone; do
+              echo "$f bytes $(stat -c %s $f.mp4)"
+              openssl enc -aes-256-cbc -pbkdf2 -iter 100000 -salt -pass env:CHUNK_KEY -in $f.mp4 -out $RUNNER_TEMP/send/$f.enc
+            done
+          fi
           cd $GITHUB_WORKSPACE && bash tools/lock-owner.sh $P/final.mp4 $RUNNER_TEMP/locked && rm -rf $P
       - uses: actions/upload-artifact@v4
         with: {name: locked, path: '${{ runner.temp }}/locked', retention-days: 1, compression-level: 0}
       - uses: actions/upload-artifact@v4
         with: {name: locked-preview, path: '${{ runner.temp }}/locked-preview', retention-days: 1, compression-level: 0, if-no-files-found: ignore}
+      - uses: actions/upload-artifact@v4
+        with: {name: send, path: '${{ runner.temp }}/send', retention-days: 1, compression-level: 0, if-no-files-found: ignore}
   cleanup:
     needs: join
     if: needs.join.result == 'success'
