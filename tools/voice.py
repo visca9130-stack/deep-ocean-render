@@ -6,7 +6,7 @@ if M == 'turbo':
     from chatterbox.tts_turbo import ChatterboxTurboTTS as T; m = T.from_pretrained(device='cpu')
     gen = lambda t, k: m.generate(t, temperature=(.5, .6, .7, .8, .8)[k])
 elif M == 'v3':
-    from chatterbox.mtl_tts import ChatterboxMultilingualTTS as T; m = T.from_pretrained(device=torch.device('cpu'), t3_model='v3')
+    from chatterbox.mtl_tts import ChatterboxMultilingualTTS as T; m = T.from_pretrained(device='cpu', t3_model='v3')
     gen = lambda t, k: m.generate(t, language_id='en', exaggeration=.4, cfg_weight=.5, temperature=(.5, .6, .7, .7, .8)[k])
 else:
     from chatterbox.tts import ChatterboxTTS as T; m = T.from_pretrained(device='cpu')
