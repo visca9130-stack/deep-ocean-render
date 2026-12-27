@@ -118,13 +118,14 @@ jobs:
           done
           openssl enc -d -aes-256-cbc -pbkdf2 -iter 100000 -pass env:CHUNK_KEY -in sound.enc -out sound.wav; rm sound.enc
           ffmpeg -v error -f concat -safe 0 -i list.txt -c copy video.mp4; rm -f piece-*.mp4
+          LU=$(jq -r '(.lufs // -14) | tonumber' $T)
           if [ "$(jq -r '.loudnorm // true' $T)" = "true" ]; then
-            m=$(ffmpeg -hide_banner -i sound.wav -af loudnorm=I=-14:TP=-1:LRA=11:print_format=json -f null - 2>&1 | sed -n '/{/,/}/p')
+            m=$(ffmpeg -hide_banner -i sound.wav -af loudnorm=I=$LU:TP=-1:LRA=11:print_format=json -f null - 2>&1 | sed -n '/{/,/}/p')
             ii=$(echo "$m" | jq -r .input_i); tp=$(echo "$m" | jq -r .input_tp); lra=$(echo "$m" | jq -r .input_lra); th=$(echo "$m" | jq -r .input_thresh); off=$(echo "$m" | jq -r .target_offset)
             if [[ "$ii" == *inf* || -z "$ii" ]]; then
               echo "silent sound track: loudness step skipped"; ffmpeg -v error -i sound.wav -c:a aac -b:a 320k sound.m4a
             else
-              ffmpeg -v error -i sound.wav -af "loudnorm=I=-14:TP=-1:LRA=11:measured_I=$ii:measured_TP=$tp:measured_LRA=$lra:measured_thresh=$th:offset=$off:linear=true,aresample=48000" -c:a aac -b:a 320k sound.m4a
+              ffmpeg -v error -i sound.wav -af "loudnorm=I=$LU:TP=-1:LRA=11:measured_I=$ii:measured_TP=$tp:measured_LRA=$lra:measured_thresh=$th:offset=$off:linear=true,aresample=48000" -c:a aac -b:a 320k sound.m4a
             fi
           else
             ffmpeg -v error -i sound.wav -c:a aac -b:a 320k sound.m4a
