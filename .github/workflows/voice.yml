@@ -14,23 +14,23 @@ jobs:
     if: github.actor == github.repository_owner
     runs-on: ubuntu-latest
     timeout-minutes: 80
-    strategy: {fail-fast: false, matrix: {model: [v3]}}
+    strategy: {fail-fast: false, matrix: {shard: [0, 1, 2, 3, 4, 5]}}
     steps:
       - uses: actions/checkout@v4
       - run: bash tools/open-ticket.sh && bash tools/get-content.sh
       - run: sudo apt-get -qq update && sudo apt-get -qq install -y ffmpeg > /dev/null
       - uses: actions/setup-python@v5
         with: {python-version: '3.11'}
-      - env: {MODEL: '${{ matrix.model }}'}
+      - env: {MODEL: classic, SHARD: '${{ matrix.shard }}'}
         run: |
           set -euo pipefail
           W=$RUNNER_TEMP/work; mkdir -p $W/report; D=content/voices/$(jq -r .ep $RUNNER_TEMP/ticket.json)
           ffmpeg -v error -i $D/ref.mp3 -af highpass=f=70,loudnorm=I=-20:TP=-2 -ac 1 -ar 24000 $W/ref.wav
           SRC=chatterbox-tts==0.1.7; [ "$MODEL" = v3 ] && SRC="chatterbox-tts @ git+https://github.com/resemble-ai/chatterbox@cc812d31d4a9b05452a1b906b086f5417a4cbd4a"
           pip -q install 'setuptools<81' "$SRC" soundfile faster-whisper --extra-index-url https://download.pytorch.org/whl/cpu > /dev/null
-          python tools/voice.py $MODEL $D $W
+          python tools/voice.py $MODEL $D $W $SHARD 6
           tar -C $W/report -cf $RUNNER_TEMP/report.tar .
           bash tools/lock-owner.sh $RUNNER_TEMP/report.tar $RUNNER_TEMP/locked
           rm -rf content $W $RUNNER_TEMP/report.tar
       - uses: actions/upload-artifact@v4
-        with: {name: 'report-${{ matrix.model }}', path: '${{ runner.temp }}/locked', retention-days: 1, compression-level: 0}
+        with: {name: 'report-${{ matrix.shard }}', path: '${{ runner.temp }}/locked', retention-days: 1, compression-level: 0}
