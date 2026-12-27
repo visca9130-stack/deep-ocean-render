@@ -19,8 +19,13 @@ def media():
     return {k: ex.submit(get, u, f'{SRC}/{k}.{ext(u)}') for k, u in E['clips'].items()}, ex.submit(get, E['music']['url'], f'{SRC}/music.oga')
 clips, mus = media()
 # narration, one file per section, with sentence timings for captions
-from kokoro_onnx import Kokoro
-V = E['voice']; kk = Kokoro(f'{W}/kokoro.onnx', f'{W}/voices.bin')
+V = E['voice']; li = 0
+if V.get('engine') == 'files':  # one recorded wav per sentence, in order
+    def say(t): return sf.read(f"{C}/voices/{V['id']}/line{li:02d}.wav", dtype='float32')
+else:
+    from kokoro_onnx import Kokoro
+    kk = Kokoro(f'{W}/kokoro.onnx', f'{W}/voices.bin')
+    def say(t): return kk.create(t, voice=V['id'], speed=V['speed'], lang=V['lang'])
 def trim(a):
     i = np.where(np.abs(a) > 0.008)[0]; return a[max(0, i[0] - 600): i[-1] + 1800] if len(i) else a
 def chunks(s, n=5):
@@ -30,7 +35,7 @@ t = 0; shots = []; eras = []; voice = []; caps = []; words = 0; spoken = 0; xf =
 for si, s in enumerate(E['sections']):
     lead = 0.35 if si == 0 else 0.45; parts = []; pos = 0.0
     for sen in s['sentences']:
-        a, sr = kk.create(sen, voice=V['id'], speed=V['speed'], lang=V['lang']); a = trim(a); L = len(a) / sr
+        a, sr = say(sen); li += 1; a = trim(a); L = len(a) / sr
         cs = chunks(sen); tot = sum(len(c) for c in cs); q = pos
         for c in cs:
             d = L * len(c) / tot; caps.append({'from': t + round((lead + q) * FPS), 'dur': max(1, round(d * FPS)), 'text': c}); q += d
