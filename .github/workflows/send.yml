@@ -22,10 +22,11 @@ jobs:
           set -euo pipefail
           T=$RUNNER_TEMP/ticket.json; W=$RUNNER_TEMP/s; mkdir -p $W
           gh run download "$(jq -r .render_run $T)" -R "$GITHUB_REPOSITORY" -n send -D $W
-          for f in final phone; do
+          pids=()
+          for f in phone final; do  # only the files whose upload link is in the ticket
+            [ "$(jq -r --arg f $f 'has($f)' $T)" = "true" ] || continue
             openssl enc -d -aes-256-cbc -pbkdf2 -iter 100000 -pass env:CHUNK_KEY -in $W/$f.enc -out $W/$f.mp4
             jq -c --arg f $f '{startUrl: .[$f]}' $T | base64 -w0 > $W/$f.b64
+            python3 tools/send.py $W/$f.mp4 $W/$f.b64 & pids+=($!)
           done
-          python3 tools/send.py $W/phone.mp4 $W/phone.b64 & a=$!
-          python3 tools/send.py $W/final.mp4 $W/final.b64 & b=$!
-          wait $a; wait $b; rm -rf $W
+          for p in "${pids[@]}"; do wait $p; done; rm -rf $W
