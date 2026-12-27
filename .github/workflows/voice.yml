@@ -1,0 +1,38 @@
+name: voice
+run-name: voice
+on:
+  workflow_dispatch:
+    inputs:
+      ticket: {description: 'sealed ticket', required: true}
+permissions: {contents: read}
+env:
+  TICKET: ${{ inputs.ticket }}
+  ENGINE_PRIVATE_KEY: ${{ secrets.ENGINE_PRIVATE_KEY }}
+  CONTENT_SSH_KEY: ${{ secrets.CONTENT_SSH_KEY }}
+jobs:
+  voice:
+    if: github.actor == github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash tools/open-ticket.sh && bash tools/get-content.sh
+      - run: sudo apt-get -qq update && sudo apt-get -qq install -y ffmpeg > /dev/null
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - run: |
+          set -euo pipefail
+          W=$RUNNER_TEMP/work; mkdir -p $W/report; D=content/voices/$(jq -r .ep $RUNNER_TEMP/ticket.json)
+          ffmpeg -v error -i $D/ref.mp3 -ac 1 -ar 24000 $W/ref.wav
+          python -m venv $W/k & python -m venv $W/c & wait
+          ($W/k/bin/pip -q install kokoro-onnx soundfile numpy faster-whisper > /dev/null) & A=$!
+          ($W/c/bin/pip -q install 'setuptools<81' chatterbox-tts==0.1.7 soundfile --extra-index-url https://download.pytorch.org/whl/cpu > /dev/null) & B=$!
+          U=https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0
+          curl -sSL --fail --retry 4 -o $W/kokoro.onnx $U/kokoro-v1.0.onnx; curl -sSL --fail --retry 4 -o $W/voices.bin $U/voices-v1.0.bin
+          wait $A; wait $B
+          $W/k/bin/python tools/voice.py kokoro $D $W; $W/c/bin/python tools/voice.py clone $D $W
+          tar -C $W/report -cf $RUNNER_TEMP/report.tar .
+          bash tools/lock-owner.sh $RUNNER_TEMP/report.tar $RUNNER_TEMP/locked
+          rm -rf content $W $RUNNER_TEMP/report.tar
+      - uses: actions/upload-artifact@v4
+        with: {name: report, path: '${{ runner.temp }}/locked', retention-days: 1, compression-level: 0}
