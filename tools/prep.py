@@ -51,7 +51,18 @@ for si, s in enumerate(E['sections']):
     vend = t + round((lead + pos - V['gap']) * FPS); t += n
 total = t; warn = []
 # vertical crops; clips are cut to fit and slowed only if the source runs short
+# whole photo across the full width, over a dark blurred copy of itself, so names and wide objects are not cropped away
+def wide(x):
+    f = clips[x['clip']].result(); need = (x['dur'] + xf) / FPS + 0.3; o = f'{P}/media/{x["id"]}.mp4'; a, b, w, h = x['fit']
+    still = f'{W}/{x["id"]}_wide.png'
+    run(['ffmpeg', '-v', 'error', '-y', *([] if f.endswith('.jpg') else ['-ss', str(x['ss'])]), '-i', f, '-frames:v', '1', '-filter_complex',
+         f"[0:v]setsar=1,split[p][q];[p]crop=iw*{w}:ih*{h}:iw*{a}:ih*{b},hqdn3d=1.5:1.5:0:0,scale=2160:-2:flags=lanczos,unsharp=7:7:0.6[f];"
+         "[q]crop=trunc(ih*9/32)*2:ih,scale=270:480,gblur=sigma=14,eq=brightness=-0.12,scale=2160:3840:flags=bicubic[g];[g][f]overlay=0:(H-h)*0.4,format=rgb24", still])
+    run(['ffmpeg', '-v', 'error', '-y', '-loop', '1', '-framerate', str(FPS), '-i', still, '-t', f'{need:.2f}', '-vf', 'format=yuv420p', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '17', o])
+    run(['ffmpeg', '-v', 'error', '-y', '-i', still, '-frames:v', '1', '-vf', 'scale=270:480', f'{W}/{x["id"]}.jpg'])
+    return need
 def cut(x):
+    if x.get('fit'): return wide(x)
     f = clips[x['clip']].result(); need = (x['dur'] + xf) / FPS + 0.3; o = f'{P}/media/{x["id"]}.mp4'; sl = x.get('slow', 1)
     run(['ffmpeg', '-v', 'error', '-y', *(['-loop', '1', '-framerate', str(FPS)] if f.endswith('.jpg') else ['-ss', str(x['ss'])]), '-t', f'{need * sl:.2f}', '-i', f, '-an', '-vf',
          f"scale='trunc(iw*sar/2)*2':ih,setsar=1,crop=w='trunc(ih*{x.get('z', 1)}*9/16/2)*2':h='trunc(ih*{x.get('z', 1)}/2)*2':x='min(max(iw*{x['cx']}-ow/2,0),iw-ow)':y='min(max(ih*{x.get('cy', .5)}-oh/2,0),ih-oh)',{f'setpts=PTS/{sl},minterpolate=fps={FPS}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1' if sl < 1 else f'fps={FPS}'},hqdn3d=1.5:1.5:4:4,scale=2160:3840:flags=lanczos,unsharp=7:7:0.6,setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration=1",
