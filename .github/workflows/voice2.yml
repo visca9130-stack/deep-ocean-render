@@ -9,6 +9,7 @@ env:
   TICKET: ${{ inputs.ticket }}
   ENGINE_PRIVATE_KEY: ${{ secrets.ENGINE_PRIVATE_KEY }}
   CONTENT_SSH_KEY: ${{ secrets.CONTENT_SSH_KEY }}
+  CHUNK_KEY: ${{ secrets.CHUNK_KEY }}
 jobs:
   voice:
     if: github.actor == github.repository_owner
@@ -31,8 +32,14 @@ jobs:
           curl -sSL --fail --retry 4 -o $W/kokoro.onnx $U/kokoro-v1.0.onnx; curl -sSL --fail --retry 4 -o $W/voices.bin $U/voices-v1.0.bin
           wait $A; wait $B
           $W/k/bin/python tools/voice2.py speak $D $W; $W/c/bin/python tools/voice2.py convert $D $W
+          if [ "$(jq -r '.cloud // false' $RUNNER_TEMP/ticket.json)" = "true" ]; then  # sound stays on GitHub, owner gets the text report only
+            mkdir -p $RUNNER_TEMP/voice $W/wav; mv $W/report/*.wav $W/wav/
+            tar -C $W/wav -cf - . | openssl enc -aes-256-cbc -pbkdf2 -iter 100000 -salt -pass env:CHUNK_KEY -out $RUNNER_TEMP/voice/voice.enc
+          fi
           tar -C $W/report -cf $RUNNER_TEMP/report.tar .
           bash tools/lock-owner.sh $RUNNER_TEMP/report.tar $RUNNER_TEMP/locked
           rm -rf content $W $RUNNER_TEMP/report.tar
       - uses: actions/upload-artifact@v4
         with: {name: report, path: '${{ runner.temp }}/locked', retention-days: 1, compression-level: 0}
+      - uses: actions/upload-artifact@v4
+        with: {name: voice, path: '${{ runner.temp }}/voice', retention-days: 1, compression-level: 0, if-no-files-found: ignore}

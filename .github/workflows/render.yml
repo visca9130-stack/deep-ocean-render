@@ -133,6 +133,12 @@ jobs:
           ffmpeg -v error -i video.mp4 -i sound.m4a -map 0:v -map 1:a -c copy -movflags +faststart final.mp4
           echo "loudness:"; ffmpeg -hide_banner -i final.mp4 -af ebur128=peak=true -f null - 2>&1 | grep -E '^\s+(I|Peak):' | tail -2
           ffprobe -v error -show_entries format=duration:stream=codec_name,width,height -of compact final.mp4
+          if [ "$(jq -r '.cloud // false' $T)" = "true" ]; then  # checks as numbers only
+            d=$(ffprobe -v error -show_entries format=duration -of csv=p=0 final.mp4)
+            echo "speech I: $(ffmpeg -hide_banner -i sound.m4a -af "atrim=0.4:$(echo "$d-4.4"|bc),ebur128" -f null - 2>&1 | grep 'I:' | tail -1)"
+            echo "ending I: $(ffmpeg -hide_banner -i sound.m4a -af "atrim=$(echo "$d-3.3"|bc):$(echo "$d-1.1"|bc),ebur128" -f null - 2>&1 | grep 'I:' | tail -1)"
+            echo "gaps found: $(ffmpeg -hide_banner -i final.mp4 -vf scale=160:-2,blackdetect=d=0.3:pix_th=0.06 -af silencedetect=n=-55dB:d=1 -f null - 2>&1 | grep -cE 'black_start|silence_start' || true)"
+          fi
           if [ "$(jq -r '.preview // true' $T)" = "true" ]; then
             ffmpeg -v error -i final.mp4 -vf scale=720:-2 -c:v libx264 -preset veryfast -crf 28 -c:a aac -b:a 96k -movflags +faststart preview.mp4
             ls -l preview.mp4 | awk '{print "preview bytes", $5}'

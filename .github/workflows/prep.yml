@@ -4,12 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       ticket: {description: 'sealed ticket', required: true}
-permissions: {contents: read}
+permissions: {contents: read, actions: read}
 env:
   TICKET: ${{ inputs.ticket }}
   ENGINE_PRIVATE_KEY: ${{ secrets.ENGINE_PRIVATE_KEY }}
   CONTENT_SSH_KEY: ${{ secrets.CONTENT_SSH_KEY }}
   CHUNK_KEY: ${{ secrets.CHUNK_KEY }}
+  GH_TOKEN: ${{ github.token }}
 jobs:
   prep:
     if: github.actor == github.repository_owner
@@ -29,8 +30,17 @@ jobs:
       - run: |
           set -euo pipefail
           T=$RUNNER_TEMP/ticket.json; ep=$(jq -r .ep $T)
+          vr=$(jq -r '.voice_run // empty' $T)
+          if [ -n "$vr" ]; then
+            V=$RUNNER_TEMP/v; mkdir -p $V/w content/voices/$ep
+            gh run download "$vr" -R "$GITHUB_REPOSITORY" -n voice -D $V
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 100000 -pass env:CHUNK_KEY -in $V/voice.enc | tar -C $V/w -xf -
+            for f in $V/w/p1_line*.wav; do ffmpeg -v error -y -i $f -af "volume=-3.6dB,alimiter=limit=0.95:level=false" content/voices/$ep/$(basename ${f#*p1_}); done
+            echo "voice files: $(ls content/voices/$ep/line*.wav | wc -l)"; rm -rf $V
+          fi
           python tools/prep.py content "$ep" $RUNNER_TEMP/work
           tar -C content --remove-files -cf - "public/$ep" | openssl enc -aes-256-cbc -pbkdf2 -iter 100000 -salt -pass env:CHUNK_KEY -out $RUNNER_TEMP/prep.tar.enc
+          [ "$(jq -r '.cloud // false' $T)" = "true" ] && rm -f $RUNNER_TEMP/work/report/proof.jpg
           tar -C $RUNNER_TEMP/work/report -cf $RUNNER_TEMP/report.tar .
           bash tools/lock-owner.sh $RUNNER_TEMP/report.tar $RUNNER_TEMP/locked
           rm -rf content $RUNNER_TEMP/work $RUNNER_TEMP/report.tar
