@@ -43,7 +43,7 @@ jobs:
             Q=$RUNNER_TEMP/q; mkdir -p $Q $RUNNER_TEMP/send; n=0
             for f in $(ls content/public/$ep/media/*.mp4 | sort -V); do
               d=$(ffprobe -v error -show_entries format=duration -of csv=p=0 $f)
-              for k in 0.03 0.5 0.92; do n=$((n+1)); ffmpeg -v error -y -ss $(echo "$d*$k"|bc -l) -i $f -frames:v 1 -vf scale=200:356 $Q/$(printf %03d $n).png; done
+              for k in 0.03 0.5 0.92; do n=$((n+1)); ffmpeg -v error -y -ss $(awk "BEGIN{printf \"%.3f\", $d*$k}") -i $f -frames:v 1 -vf scale=200:356 $Q/$(printf %03d $n).png; done
             done
             ffmpeg -v error -y -i $Q/%03d.png -vf "tile=12x$(((n+11)/12)),format=yuv420p" -frames:v 1 $Q/sheet.png
             ffmpeg -v error -y -loop 1 -i $Q/sheet.png -t 2 -r 10 -vf "scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p" -c:v libx264 -crf 20 -movflags +faststart $Q/phone.mp4
