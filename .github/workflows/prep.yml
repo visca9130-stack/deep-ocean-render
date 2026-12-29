@@ -39,6 +39,17 @@ jobs:
             echo "voice files: $(ls content/voices/$ep/line*.wav | wc -l)"; rm -rf $V
           fi
           python tools/prep.py content "$ep" $RUNNER_TEMP/work
+          if [ "$(jq -r '.cloud // false' $T)" = "true" ]; then  # start, middle and end of every shot on one sheet, sent like a finished video
+            Q=$RUNNER_TEMP/q; mkdir -p $Q $RUNNER_TEMP/send; n=0
+            for f in $(ls content/public/$ep/media/*.mp4 | sort -V); do
+              d=$(ffprobe -v error -show_entries format=duration -of csv=p=0 $f)
+              for k in 0.03 0.5 0.92; do n=$((n+1)); ffmpeg -v error -y -ss $(echo "$d*$k"|bc -l) -i $f -frames:v 1 -vf scale=200:356 $Q/$(printf %03d $n).png; done
+            done
+            ffmpeg -v error -y -i $Q/%03d.png -vf "tile=12x$(((n+11)/12)),format=yuv420p" -frames:v 1 $Q/sheet.png
+            ffmpeg -v error -y -loop 1 -i $Q/sheet.png -t 2 -r 10 -vf "scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p" -c:v libx264 -crf 20 -movflags +faststart $Q/phone.mp4
+            echo "proof pictures: $n"; echo "phone bytes $(stat -c %s $Q/phone.mp4)"
+            openssl enc -aes-256-cbc -pbkdf2 -iter 100000 -salt -pass env:CHUNK_KEY -in $Q/phone.mp4 -out $RUNNER_TEMP/send/phone.enc; rm -rf $Q
+          fi
           tar -C content --remove-files -cf - "public/$ep" | openssl enc -aes-256-cbc -pbkdf2 -iter 100000 -salt -pass env:CHUNK_KEY -out $RUNNER_TEMP/prep.tar.enc
           [ "$(jq -r '.cloud // false' $T)" = "true" ] && rm -f $RUNNER_TEMP/work/report/proof.jpg
           tar -C $RUNNER_TEMP/work/report -cf $RUNNER_TEMP/report.tar .
@@ -48,3 +59,5 @@ jobs:
         with: {name: prep, path: '${{ runner.temp }}/prep.tar.enc', retention-days: 1, compression-level: 0}
       - uses: actions/upload-artifact@v4
         with: {name: report, path: '${{ runner.temp }}/locked', retention-days: 1, compression-level: 0}
+      - uses: actions/upload-artifact@v4
+        with: {name: send, path: '${{ runner.temp }}/send', retention-days: 1, compression-level: 0, if-no-files-found: ignore}
