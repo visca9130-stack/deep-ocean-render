@@ -57,7 +57,7 @@ def wide(x):
     still = f'{W}/{x["id"]}_wide.png'
     run(['ffmpeg', '-v', 'error', '-y', *([] if f.endswith('.jpg') else ['-ss', str(x['ss'])]), '-i', f, '-frames:v', '1', '-filter_complex',
          f"[0:v]setsar=1,split[p][q];[p]crop=iw*{w}:ih*{h}:iw*{a}:ih*{b},hqdn3d=1.5:1.5:0:0,scale=2160:-2:flags=lanczos,unsharp=7:7:0.6[f];"
-         "[q]crop=trunc(ih*9/32)*2:ih,scale=270:480,gblur=sigma=14,eq=brightness=-0.12,scale=2160:3840:flags=bicubic[g];[g][f]overlay=0:(H-h)*0.4,format=rgb24", still])
+         "[q]crop=trunc(ih*9/32)*2:ih,scale=270:480,gblur=sigma=14,colorlevels=romax=0.32:gomax=0.32:bomax=0.32,scale=2160:3840:flags=bicubic[g];[g][f]overlay=0:(H-h)*0.4,format=rgb24", still])
     run(['ffmpeg', '-v', 'error', '-y', '-loop', '1', '-framerate', str(FPS), '-i', still, '-t', f'{need:.2f}', '-vf', 'format=yuv420p', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '17', o])
     run(['ffmpeg', '-v', 'error', '-y', '-i', still, '-frames:v', '1', '-vf', 'scale=270:480', f'{W}/{x["id"]}.jpg'])
     return need
