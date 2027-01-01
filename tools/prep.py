@@ -46,7 +46,7 @@ for si, s in enumerate(E['sections']):
     if s['name']: eras.append({'from': t + 6, 'dur': min(n - 10, 120), 'num': s['num'], 'name': s['name'], 'sub': s['sub']})
     k = len(s['shots'])
     for j, x in enumerate(s['shots']):
-        a0, a1 = round(n * j / k), round(n * (j + 1) / k)
+        ws = [y.get('w', 1) for y in s['shots']]; a0, a1 = round(n * sum(ws[:j]) / sum(ws)), round(n * sum(ws[:j + 1]) / sum(ws))
         shots.append({**x, 'id': f'{s["id"]}_{j}', 'from': t + a0, 'dur': a1 - a0})
     vend = t + round((lead + pos - V['gap']) * FPS); t += n
 total = t; warn = []
