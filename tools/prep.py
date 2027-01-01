@@ -35,6 +35,7 @@ t = 0; shots = []; eras = []; voice = []; caps = []; words = 0; spoken = 0; xf =
 for si, s in enumerate(E['sections']):
     lead = 0.35 if si == 0 else 0.45; parts = []; pos = 0.0
     for sen in s['sentences']:
+        while li in E.get('skip', []): li += 1  # recorded lines left out of the final cut
         a, sr = say(sen); li += 1; a = trim(a); L = len(a) / sr
         cs = chunks(sen); tot = sum(len(c) for c in cs); q = pos
         for c in cs:
