@@ -27,7 +27,7 @@ jobs:
           W=$RUNNER_TEMP/work; mkdir -p $W/report; D=content/voices/$(jq -r .ep $RUNNER_TEMP/ticket.json)
           ffmpeg -v error -i $D/ref.mp3 -af highpass=f=70,loudnorm=I=-20:TP=-2 -ac 1 -ar 24000 $W/ref.wav
           SRC=chatterbox-tts==0.1.7; [ "$MODEL" = v3 ] && SRC="chatterbox-tts @ git+https://github.com/resemble-ai/chatterbox@cc812d31d4a9b05452a1b906b086f5417a4cbd4a"
-          pip -q install 'setuptools<81' "$SRC" soundfile faster-whisper --extra-index-url https://download.pytorch.org/whl/cpu > /dev/null
+          pip -q install 'setuptools<81' "$SRC" soundfile faster-whisper==1.2.1 'av==18.1.1' --extra-index-url https://download.pytorch.org/whl/cpu > /dev/null
           python tools/voice.py $MODEL $D $W $SHARD 6
           tar -C $W/report -cf $RUNNER_TEMP/report.tar .
           bash tools/lock-owner.sh $RUNNER_TEMP/report.tar $RUNNER_TEMP/locked

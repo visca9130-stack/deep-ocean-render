@@ -27,7 +27,7 @@ jobs:
           ffmpeg -v error -i $D/ref.mp3 -af highpass=f=70,loudnorm=I=-20:TP=-2 -ac 1 -ar 24000 $W/ref.wav
           python -m venv $W/k & python -m venv $W/c & wait
           ($W/k/bin/pip -q install kokoro-onnx soundfile numpy > /dev/null) & A=$!
-          ($W/c/bin/pip -q install 'setuptools<81' chatterbox-tts==0.1.7 soundfile faster-whisper --extra-index-url https://download.pytorch.org/whl/cpu > /dev/null) & B=$!
+          ($W/c/bin/pip -q install 'setuptools<81' chatterbox-tts==0.1.7 soundfile faster-whisper==1.2.1 'av==18.1.1' --extra-index-url https://download.pytorch.org/whl/cpu > /dev/null) & B=$!
           U=https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0
           curl -sSL --fail --retry 4 -o $W/kokoro.onnx $U/kokoro-v1.0.onnx; curl -sSL --fail --retry 4 -o $W/voices.bin $U/voices-v1.0.bin
           wait $A; wait $B
