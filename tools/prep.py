@@ -62,6 +62,9 @@ def wide(x):
     run(['ffmpeg', '-v', 'error', '-y', '-i', still, '-frames:v', '1', '-vf', 'scale=270:480', f'{W}/{x["id"]}.jpg'])
     return need
 def cut(x):
+    if x.get('draw'):  # our own moving drawing, made live by the video builder; only the photo under it is prepared here
+        if x.get('clip'): run(['ffmpeg', '-v', 'error', '-y', '-i', clips[x['clip']].result(), '-frames:v', '1', f'{P}/media/{x["id"]}.png'])
+        Image.new('RGB', (270, 480), (12, 51, 72)).save(f'{W}/{x["id"]}.jpg'); return 0
     if x.get('fit'): return wide(x)
     f = clips[x['clip']].result(); need = (x['dur'] + xf) / FPS + 0.3; o = f'{P}/media/{x["id"]}.mp4'; sl = x.get('slow', 1)
     run(['ffmpeg', '-v', 'error', '-y', *(['-loop', '1', '-framerate', str(FPS)] if f.endswith('.jpg') else ['-ss', str(x['ss'])]), '-t', f'{need * sl:.2f}', '-i', f, '-an', '-vf',
@@ -73,7 +76,7 @@ with ThreadPoolExecutor(4) as ex: list(ex.map(cut, shots))
 M = E['music']; run(['ffmpeg', '-v', 'error', '-y', '-i', mus.result(), '-t', str(total / FPS + 1), '-af', 'loudnorm=I=-16:TP=-2', '-ar', '48000', '-ac', '2', '-b:a', '192k', f'{P}/music/bed.mp3'])
 v, vc = M['volume'], M['volume_clear']; tag = round(E['tail_seconds'] * FPS) + 10
 tl = {'fps': FPS, 'durationInFrames': total, 'xfade': xf, 'grade': 'contrast(1.06) saturate(1.08)',
-      'shots': [{'src': f'{EP}/media/{x["id"]}.mp4', 'kind': 'vid', 'from': x['from'], 'dur': x['dur'], 'move': 'push', 'push': 0.05} for x in shots],
+      'shots': [{**({'src': f'{EP}/media/{x["id"]}.png' if x.get('clip') else '', 'kind': 'draw', 'name': x['draw'], 'calm': bool(x.get('calm'))} if x.get('draw') else {'src': f'{EP}/media/{x["id"]}.mp4', 'kind': 'vid'}), 'from': x['from'], 'dur': x['dur'], 'move': 'push', 'push': 0.05} for x in shots],
       'eras': eras, 'captions': caps, 'voice': voice,
       'music': [{'src': f'{EP}/music/bed.mp3', 'from': 0, 'dur': total, 'at': [0, 10, vend, vend + 20, total - 30, total], 'vol': [0, v, v, vc, vc, 0]}],
       'endTag': {'text': E['end_tag'], 'credit': E.get('credit', 'Footage: NOAA Ocean Exploration'), 'from': total - tag, 'dur': tag}}
